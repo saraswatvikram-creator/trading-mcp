@@ -112,6 +112,65 @@ async function zerodhaGet(
   return data;
 }
 
+// Calculation-only endpoint. Never submits an order.
+async function zerodhaSpreadBasketMargin(
+  env: Env,
+  longSymbol: string,
+  shortSymbol: string,
+  quantity: number,
+  longPrice: number | null,
+  shortPrice: number | null,
+  width: number,
+  pricingBasis: "bid_ask" | "ltp"
+) {
+  const unavailable = { status: "unavailable", pricing_basis: pricingBasis,
+    consider_positions: false, initial_margin: null, final_margin: null,
+    max_roi_pct: null, indicative_max_roi_pct: null };
+  if (longPrice === null || shortPrice === null ||
+      !Number.isFinite(longPrice) || !Number.isFinite(shortPrice) ||
+      longPrice <= 0 || shortPrice <= 0 ||
+      !Number.isSafeInteger(quantity) || quantity <= 0 ||
+      !Number.isFinite(width) || width <= 0 ||
+      shortPrice - longPrice <= 0 || shortPrice - longPrice >= width) {
+    return { ...unavailable, reason: "No valid positive spread credit" };
+  }
+  try {
+    if (!env.ZERODHA_API_KEY) throw new Error("Missing API key");
+    const accessToken = await getZerodhaAccessToken(env);
+    const leg = (tradingsymbol: string, transaction_type: "BUY" | "SELL", price: number) =>
+      ({ exchange: "NFO", tradingsymbol, transaction_type, variety: "regular",
+        product: "NRML", order_type: "LIMIT", quantity, price, trigger_price: 0 });
+    const response = await fetch("https://api.kite.trade/margins/basket?consider_positions=false", {
+      method: "POST",
+      headers: { "X-Kite-Version": "3", "Content-Type": "application/json",
+        "Authorization": "token " + env.ZERODHA_API_KEY + ":" + accessToken },
+      body: JSON.stringify([leg(longSymbol, "BUY", longPrice), leg(shortSymbol, "SELL", shortPrice)]),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) return { ...unavailable, reason: "Basket margin API HTTP " + response.status };
+    const result = await response.json() as {
+      status?: string; data?: { initial?: { total?: number }; final?: { total?: number } }
+    };
+    const initial = result.data?.initial?.total;
+    const final = result.data?.final?.total;
+    if (result.status !== "success" || typeof initial !== "number" ||
+        typeof final !== "number" || !Number.isFinite(initial) ||
+        !Number.isFinite(final) || initial <= 0 || final <= 0) {
+      return { ...unavailable, reason: "Invalid basket margin response" };
+    }
+    const maxProfit = (shortPrice - longPrice) * quantity;
+    const roi = Number((maxProfit / final * 100).toFixed(2));
+    return { status: "success", pricing_basis: pricingBasis, consider_positions: false,
+      initial_margin: initial, final_margin: final,
+      max_profit_total: Number(maxProfit.toFixed(2)),
+      max_roi_pct: pricingBasis === "bid_ask" ? roi : null,
+      indicative_max_roi_pct: pricingBasis === "ltp" ? roi : null,
+      roi_basis: "gross expiry max profit / standalone final basket margin; before charges" };
+  } catch {
+    return { ...unavailable, reason: "Basket margin request failed (check authentication or connectivity)" };
+  }
+}
+
 // ============================================================
 // ZERODHA LOGIN / CALLBACK
 // ============================================================
@@ -2897,7 +2956,7 @@ function createServer(
     "zerodha_credit_spread",
     {
       description:
-        "Analyse a defined-risk NIFTY or BANKNIFTY Bull Put Spread (BPS) or Bear Call Spread (BCS) using executable bid/ask prices. Read-only; does not place, modify or cancel orders.",
+        "Analyse a defined-risk NIFTY or BANKNIFTY Bull Put Spread (BPS) or Bear Call Spread (BCS) using executable bid/ask prices and standalone Zerodha basket margin for maximum ROI. LTP ROI is indicative if executable pricing is unavailable. Read-only; does not place, modify or cancel orders.",
 
       inputSchema: {
         underlying:
@@ -3342,6 +3401,15 @@ function createServer(
               value.toFixed(2)
             );
 
+      const basketPricingBasis = executableCredit !== null &&
+        executableCredit > 0 && executableCredit < spread_width ? "bid_ask" : "ltp";
+      const basketMargin = await zerodhaSpreadBasketMargin(
+        env, longContract.tradingsymbol, shortContract.tradingsymbol, quantity,
+        basketPricingBasis === "bid_ask" ? longAsk : longLtp,
+        basketPricingBasis === "bid_ask" ? shortBid : shortLtp,
+        spread_width, basketPricingBasis
+      );
+
       return {
         content: [
           {
@@ -3471,6 +3539,7 @@ function createServer(
                   pricing_method:
                     "SELL short leg at bid; BUY long leg at ask",
                 },
+                basket_margin: basketMargin,
                 risk: {
                   max_profit_per_unit:
                     round2(
