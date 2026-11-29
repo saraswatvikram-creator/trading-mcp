@@ -121,18 +121,20 @@ async function zerodhaSpreadBasketMargin(
   longPrice: number | null,
   shortPrice: number | null,
   width: number,
-  pricingBasis: "bid_ask" | "ltp"
+  pricingBasis: "bid_ask" | "ltp",
+  isDebit = false
 ) {
   const unavailable = { status: "unavailable", pricing_basis: pricingBasis,
     consider_positions: false, initial_margin: null, final_margin: null,
     max_roi_pct: null, indicative_max_roi_pct: null };
+  const premium = longPrice === null || shortPrice === null ? null : isDebit ? longPrice - shortPrice : shortPrice - longPrice;
   if (longPrice === null || shortPrice === null ||
       !Number.isFinite(longPrice) || !Number.isFinite(shortPrice) ||
       longPrice <= 0 || shortPrice <= 0 ||
       !Number.isSafeInteger(quantity) || quantity <= 0 ||
       !Number.isFinite(width) || width <= 0 ||
-      shortPrice - longPrice <= 0 || shortPrice - longPrice >= width) {
-    return { ...unavailable, reason: "No valid positive spread credit" };
+      premium === null || premium <= 0 || premium >= width) {
+    return { ...unavailable, reason: "No valid positive spread premium" };
   }
   try {
     if (!env.ZERODHA_API_KEY) throw new Error("Missing API key");
@@ -158,7 +160,7 @@ async function zerodhaSpreadBasketMargin(
         !Number.isFinite(final) || initial <= 0 || final <= 0) {
       return { ...unavailable, reason: "Invalid basket margin response" };
     }
-    const maxProfit = (shortPrice - longPrice) * quantity;
+    const maxProfit = (isDebit ? width - premium : premium) * quantity;
     const roi = Number((maxProfit / final * 100).toFixed(2));
     return { status: "success", pricing_basis: pricingBasis, consider_positions: false,
       initial_margin: initial, final_margin: final,
@@ -2956,7 +2958,7 @@ function createServer(
     "zerodha_credit_spread",
     {
       description:
-        "Analyse a defined-risk NIFTY or BANKNIFTY Bull Put Spread (BPS) or Bear Call Spread (BCS) using executable bid/ask prices and standalone Zerodha basket margin for maximum ROI. LTP ROI is indicative if executable pricing is unavailable. Read-only; does not place, modify or cancel orders.",
+        "Analyse a defined-risk NIFTY or BANKNIFTY Bull Put Spread (BPS), Bear Call Spread (BCS), Bull Call Spread (BULL_CALL) or Bear Put Spread (BEAR_PUT) using executable bid/ask prices and standalone Zerodha basket margin for maximum ROI. LTP ROI is indicative if executable pricing is unavailable. Read-only; does not place, modify or cancel orders.",
 
       inputSchema: {
         underlying:
@@ -2972,6 +2974,8 @@ function createServer(
           z.enum([
             "BPS",
             "BCS",
+            "BULL_CALL",
+            "BEAR_PUT",
           ]),
 
         short_strike:
@@ -3153,19 +3157,11 @@ function createServer(
       const quantity =
         lots * lotSize;
 
-      const optionType =
-        strategy ===
-        "BPS"
-          ? "PE"
-          : "CE";
+      const isDebit = strategy === "BULL_CALL" || strategy === "BEAR_PUT";
+      const optionType = strategy === "BPS" || strategy === "BEAR_PUT" ? "PE" : "CE";
 
-      const longStrike =
-        strategy ===
-        "BPS"
-          ? short_strike -
-            spread_width
-          : short_strike +
-            spread_width;
+      const longStrike = strategy === "BPS" || strategy === "BULL_CALL"
+        ? short_strike - spread_width : short_strike + spread_width;
 
       const shortContract =
         expiryContracts.find(
@@ -3291,13 +3287,10 @@ function createServer(
             longLtp
           : null;
 
-      const maxProfitPerUnit =
-        executableCredit !==
-          null &&
-        executableCredit >
-          0
-          ? executableCredit
-          : null;
+      const executablePremium = executableCredit === null ? null : isDebit ? -executableCredit : executableCredit;
+      const validExecutablePremium = executablePremium !== null && executablePremium > 0 && executablePremium < spread_width;
+      const maxProfitPerUnit = validExecutablePremium && executablePremium !== null
+        ? (isDebit ? spread_width - executablePremium : executablePremium) : null;
 
       const maxLossPerUnit =
         maxProfitPerUnit !==
@@ -3319,7 +3312,10 @@ function createServer(
         maxProfitPerUnit !==
         null
       ) {
-        if (
+        if (isDebit) {
+          breakeven = optionType === "CE" ? longStrike + (spread_width - maxProfitPerUnit) : longStrike - (spread_width - maxProfitPerUnit);
+          beDistance = optionType === "CE" ? breakeven - spot : spot - breakeven;
+        } else if (
           strategy ===
           "BPS"
         ) {
@@ -3375,8 +3371,8 @@ function createServer(
           : null;
 
       const shortStrikeDistance =
-        strategy ===
-        "BPS"
+        optionType ===
+        "PE"
           ? spot -
             short_strike
           : short_strike -
@@ -3401,13 +3397,12 @@ function createServer(
               value.toFixed(2)
             );
 
-      const basketPricingBasis = executableCredit !== null &&
-        executableCredit > 0 && executableCredit < spread_width ? "bid_ask" : "ltp";
+      const basketPricingBasis = validExecutablePremium ? "bid_ask" : "ltp";
       const basketMargin = await zerodhaSpreadBasketMargin(
         env, longContract.tradingsymbol, shortContract.tradingsymbol, quantity,
         basketPricingBasis === "bid_ask" ? longAsk : longLtp,
         basketPricingBasis === "bid_ask" ? shortBid : shortLtp,
-        spread_width, basketPricingBasis
+        spread_width, basketPricingBasis, isDebit
       );
 
       return {
@@ -3523,19 +3518,15 @@ function createServer(
                     null,
                 },
                 pricing: {
+                  spread_type: isDebit ? "debit" : "credit",
+                  executable_debit: isDebit && validExecutablePremium ? round2(executablePremium) : null,
+                  indicative_debit_ltp: isDebit && indicativeCredit !== null ? round2(-indicativeCredit) : null,
                   executable_credit:
-                    round2(
-                      executableCredit
-                    ),
+                    round2(isDebit ? null : executableCredit),
                   indicative_credit_ltp:
-                    round2(
-                      indicativeCredit
-                    ),
+                    round2(isDebit ? null : indicativeCredit),
                   executable:
-                    executableCredit !==
-                      null &&
-                    executableCredit >
-                      0,
+                    validExecutablePremium,
                   pricing_method:
                     "SELL short leg at bid; BUY long leg at ask",
                 },
