@@ -347,6 +347,21 @@ async function exchangeFivePaisaRequestToken(
 
   const contentType = response.headers.get("content-type") ?? "unknown";
   const raw = await response.text();
+  if (!response.ok) {
+    // Fixed classifications only: never log raw bodies, URLs, tokens or headers.
+    const server = (response.headers.get("server") ?? "").toLowerCase();
+    const gateway = /cloudflare/.test(server) ? "cloudflare" :
+      /akamai/.test(server) ? "akamai" :
+      /imperva|incapsula/.test(server) ? "imperva" :
+      /nginx/.test(server) ? "nginx" :
+      /microsoft|iis/.test(server) ? "iis" : "unknown";
+    const denial = /ip.{0,30}(not allowed|not whitelist|blocked|denied)|whitelist.{0,30}ip/i.test(raw) ? "ip-policy-hint" :
+      /invalid.{0,20}(key|credential|user)/i.test(raw) ? "credential-hint" :
+      /access denied|forbidden|request blocked/i.test(raw) ? "generic-denial" : "unknown";
+    console.warn("fivepaisa/callback GetAccessToken HTTP " + response.status +
+      " gateway=" + gateway + " denial=" + denial +
+      " cf-ray-present=" + response.headers.has("cf-ray"));
+  }
   let data: any;
   try {
     data = JSON.parse(raw);
