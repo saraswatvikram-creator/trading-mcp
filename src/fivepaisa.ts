@@ -1034,6 +1034,7 @@ export async function handleFivePaisaCallback(
       url.searchParams.get("state") ??
       url.searchParams.get("State");
 
+    console.info("fivepaisa-stage callback-received token-present=" + Boolean(requestToken) + " state-present=" + Boolean(state));
     if (!requestToken) {
       return new Response(
         "5Paisa login callback did not contain RequestToken.",
@@ -1046,6 +1047,7 @@ export async function handleFivePaisaCallback(
     if (state) {
       const stateValue = await store.get(STATE_PREFIX + state);
       if (stateValue !== "pending") {
+        console.warn("fivepaisa-stage state-rejected");
         return new Response(
           "5Paisa login state is invalid or expired. Start again from ChatGPT.",
           { status: 400 }
@@ -1054,7 +1056,9 @@ export async function handleFivePaisaCallback(
       await store.delete(STATE_PREFIX + state);
     }
 
+    console.info("fivepaisa-stage exchange-start");
     await exchangeFivePaisaRequestToken(env, requestToken);
+    console.info("fivepaisa-stage exchange-success");
 
     return new Response(
       "5Paisa authentication successful. Return to ChatGPT and run the 5Paisa dashboard again.",
@@ -1066,6 +1070,7 @@ export async function handleFivePaisaCallback(
       }
     );
   } catch (error) {
+    console.warn("fivepaisa-stage callback-failed");
     return new Response(
       "5Paisa authentication failed: " +
         (error instanceof Error ? error.message : String(error)),
