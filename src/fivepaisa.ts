@@ -345,7 +345,21 @@ async function exchangeFivePaisaRequestToken(
     }),
   });
 
-  const data = await response.json();
+  const contentType = response.headers.get("content-type") ?? "unknown";
+  const raw = await response.text();
+  let data: any;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    const format = /^\s*</.test(raw) ? "HTML/XML" : "non-JSON";
+    throw new Error(
+      "5Paisa GetAccessToken returned " + format +
+        " (HTTP " + response.status +
+        ", content-type: " + contentType.split(";")[0].replace(/[^a-zA-Z0-9/+.\-]/g, "").slice(0, 80) +
+        ", redirected: " + response.redirected +
+        "). Check upstream API gateway and application configuration."
+    );
+  }
 
   const accessToken = data?.body?.AccessToken;
   const clientCode = data?.body?.ClientCode;
