@@ -1,0 +1,46 @@
+name: Cloudflare read-only diagnostics
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cloudflare-diagnostics.yml'
+permissions: {}
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Cloudflare API access without publishing response bodies
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_DIAGNOSTICS_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python - <<'PY'
+          import os, urllib.request, urllib.error, json
+          token = os.environ.get("CF_TOKEN")
+          account = os.environ.get("CF_ACCOUNT")
+          if not token or not account:
+              raise SystemExit("Required secret missing")
+          base = "https://api.cloudflare.com/client/v4"
+          failed = False
+          for label, path in [
+              ("Token verification", "/user/tokens/verify"),
+              ("Worker settings", "/accounts/" + account + "/workers/scripts/trading-mcp/settings"),
+              ("Worker deployments", "/accounts/" + account + "/workers/scripts/trading-mcp/deployments"),
+          ]:
+              try:
+                  req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + token})
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      data = json.load(response)
+                      ok = data.get("success") is True
+                      print(label + ": HTTP " + str(response.status) + (" PASS" if ok else " FAIL"))
+                      failed |= not ok
+              except urllib.error.HTTPError as e:
+                  print(label + ": HTTP " + str(e.code))
+                  failed = True
+              except Exception:
+                  print(label + ": request failed")
+                  failed = True
+          if failed:
+              raise SystemExit(1)
+          PY
