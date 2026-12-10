@@ -58,6 +58,8 @@ jobs:
                   if isinstance(events,list):
                       print("Events mentioning GetAccessToken: "+str(sum("GetAccessToken" in json.dumps(e) for e in events)))
                       print("Events mentioning HTTP 403: "+str(sum("HTTP 403" in json.dumps(e) for e in events)))
+                      for hint in ["gateway=cloudflare","gateway=akamai","gateway=imperva","gateway=nginx","gateway=iis","gateway=unknown","denial=ip-policy-hint","denial=credential-hint","denial=generic-denial","denial=unknown","cf-ray-present=true","cf-ray-present=false"]:
+                          print("Classification "+hint+": "+str(sum(hint in json.dumps(e) for e in events)))
                   failed |= not ok
           except urllib.error.HTTPError as e:
               print("Observability: HTTP "+str(e.code))
