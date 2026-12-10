@@ -41,6 +41,30 @@ jobs:
               except Exception:
                   print(label + ": request failed")
                   failed = True
+          import time
+          now = int(time.time() * 1000)
+          payload = {"queryId":"fivepaisa-diagnostics","timeframe":{"from":now-86400000,"to":now},"view":"events","limit":100,"parameters":{"filters":[{"key":"$metadata.service","operation":"eq","type":"string","value":"trading-mcp"}],"needle":{"value":"fivepaisa/callback","isRegex":False,"matchCase":False}}}
+          try:
+              req = urllib.request.Request(base + "/accounts/" + account + "/workers/observability/telemetry/query", data=json.dumps(payload).encode(), headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=30) as response:
+                  data = json.load(response)
+                  ok = data.get("success") is True
+                  print("Observability: HTTP "+str(response.status)+(" PASS" if ok else " FAIL"))
+                  result = data.get("result") or {}
+                  events = result.get("events") or []
+                  if isinstance(events,dict):
+                      events = events.get("events") or []
+                  print("Returned event count: "+str(len(events)))
+                  if isinstance(events,list):
+                      print("Events mentioning GetAccessToken: "+str(sum("GetAccessToken" in json.dumps(e) for e in events)))
+                      print("Events mentioning HTTP 403: "+str(sum("HTTP 403" in json.dumps(e) for e in events)))
+                  failed |= not ok
+          except urllib.error.HTTPError as e:
+              print("Observability: HTTP "+str(e.code))
+              failed = True
+          except Exception:
+              print("Observability: request failed")
+              failed = True
           if failed:
               raise SystemExit(1)
           PY
