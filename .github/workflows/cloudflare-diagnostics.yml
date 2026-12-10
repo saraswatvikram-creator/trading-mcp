@@ -58,7 +58,7 @@ jobs:
                       events = events.get("events") or events.get("data") or events.get("results") or []
                   print("Returned event count: "+str(len(events)))
                   serialized = json.dumps(result)
-                  for hint in ["fivepaisa/callback","GetAccessToken","HTTP 403","gateway=cloudflare","gateway=akamai","gateway=imperva","gateway=nginx","gateway=iis","gateway=unknown","denial=ip-policy-hint","denial=credential-hint","denial=generic-denial","denial=unknown","cf-ray-present=true","cf-ray-present=false"]:
+                  for hint in ["fivepaisa-stage callback-received","token-present=true","token-present=false","state-present=true","state-present=false","fivepaisa-stage state-rejected","fivepaisa-stage exchange-start","fivepaisa-stage exchange-success","fivepaisa-stage callback-failed","fivepaisa/callback","GetAccessToken","HTTP 403","gateway=cloudflare","gateway=akamai","gateway=imperva","gateway=nginx","gateway=iis","gateway=unknown","denial=ip-policy-hint","denial=credential-hint","denial=generic-denial","denial=unknown","cf-ray-present=true","cf-ray-present=false"]:
                       print("Classification "+hint+": "+str(serialized.count(hint)))
                   failed |= not ok
           except urllib.error.HTTPError as e:
