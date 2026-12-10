@@ -43,7 +43,7 @@ jobs:
                   failed = True
           import time
           now = int(time.time() * 1000)
-          payload = {"queryId":"fivepaisa-diagnostics","timeframe":{"from":now-86400000,"to":now},"view":"events","limit":100,"parameters":{"filters":[{"key":"$metadata.service","operation":"eq","type":"string","value":"trading-mcp"}],"needle":{"value":"fivepaisa/callback","isRegex":False,"matchCase":False}}}
+          payload = {"queryId":"fivepaisa-diagnostics","timeframe":{"from":now-86400000,"to":now},"view":"events","limit":100,"parameters":{"filters":[{"key":"$metadata.service","operation":"eq","type":"string","value":"trading-mcp"}]}}
           try:
               req = urllib.request.Request(base + "/accounts/" + account + "/workers/observability/telemetry/query", data=json.dumps(payload).encode(), headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
               with urllib.request.urlopen(req,timeout=30) as response:
@@ -51,15 +51,15 @@ jobs:
                   ok = data.get("success") is True
                   print("Observability: HTTP "+str(response.status)+(" PASS" if ok else " FAIL"))
                   result = data.get("result") or {}
+                  # Inspect nested response structure without publishing any raw fields.
                   events = result.get("events") or []
                   if isinstance(events,dict):
-                      events = events.get("events") or []
+                      print("Events envelope is object")
+                      events = events.get("events") or events.get("data") or events.get("results") or []
                   print("Returned event count: "+str(len(events)))
-                  if isinstance(events,list):
-                      print("Events mentioning GetAccessToken: "+str(sum("GetAccessToken" in json.dumps(e) for e in events)))
-                      print("Events mentioning HTTP 403: "+str(sum("HTTP 403" in json.dumps(e) for e in events)))
-                      for hint in ["gateway=cloudflare","gateway=akamai","gateway=imperva","gateway=nginx","gateway=iis","gateway=unknown","denial=ip-policy-hint","denial=credential-hint","denial=generic-denial","denial=unknown","cf-ray-present=true","cf-ray-present=false"]:
-                          print("Classification "+hint+": "+str(sum(hint in json.dumps(e) for e in events)))
+                  serialized = json.dumps(result)
+                  for hint in ["fivepaisa/callback","GetAccessToken","HTTP 403","gateway=cloudflare","gateway=akamai","gateway=imperva","gateway=nginx","gateway=iis","gateway=unknown","denial=ip-policy-hint","denial=credential-hint","denial=generic-denial","denial=unknown","cf-ray-present=true","cf-ray-present=false"]:
+                      print("Classification "+hint+": "+str(serialized.count(hint)))
                   failed |= not ok
           except urllib.error.HTTPError as e:
               print("Observability: HTTP "+str(e.code))
