@@ -4,6 +4,8 @@ on:
     branches: [fivepaisa-cleanroom]
     paths:
       - '.github/workflows/fivepaisa-v2-deploy.yml'
+      - 'experiments/fivepaisa-v2/worker.ts'
+      - 'experiments/fivepaisa-v2/wrangler.jsonc'
 permissions:
   contents: read
 jobs:
@@ -23,4 +25,3 @@ jobs:
         run: |
           curl --silent --show-error --fail --retry 3 --max-time 30 https://fivepaisa-v2-diagnostic.saraswat-vikram.workers.dev/health
 
-# Recheck original production headers without proxy.
