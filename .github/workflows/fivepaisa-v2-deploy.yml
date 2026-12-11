@@ -22,3 +22,5 @@ jobs:
       - name: Probe isolated Worker
         run: |
           curl --silent --show-error --fail --retry 3 --max-time 30 https://fivepaisa-v2-diagnostic.saraswat-vikram.workers.dev/health
+
+# Recheck original production headers without proxy.
