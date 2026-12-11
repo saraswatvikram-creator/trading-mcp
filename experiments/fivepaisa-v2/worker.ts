@@ -1,6 +1,6 @@
 // Isolated diagnostic Worker. No production bindings or broker credentials.
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request, env: { EGRESS?: { fetch: typeof fetch } }): Promise<Response> {
     const { pathname } = new URL(request.url);
     const endpoints = new Map([["/health", "GetAccessToken"], ["/health/totp", "TOTPLogin"], ["/health/margin", "V4/Margin"]]);
     const endpoint = endpoints.get(pathname);
@@ -9,7 +9,8 @@ export default {
     }
 
     try {
-      const upstream = await fetch(
+      const outboundFetch = env.EGRESS ? env.EGRESS.fetch.bind(env.EGRESS) : fetch;
+      const upstream = await outboundFetch(
         "https://Openapi.5paisa.com/VendorsAPI/Service1.svc/" + endpoint,
         {
           method: "POST",
@@ -28,6 +29,7 @@ export default {
 
       return Response.json({
         endpoint,
+        route: env.EGRESS ? "gateway" : "direct",
         upstreamStatus: upstream.status,
         format: mediaType.includes("json") ? "json" : isHtml ? "html" : "other",
         cloudflareServer: /cloudflare/i.test(upstream.headers.get("server") ?? ""),
@@ -37,7 +39,7 @@ export default {
         ipPolicyMessage: /your ip (?:address )?(?:is )?(?:blocked|denied|not allowed|not whitelisted)/i.test(denialPage),
       });
     } catch {
-      return Response.json({ error: "upstream connectivity failed" }, { status: 502 });
+      return Response.json({ endpoint, route: env.EGRESS ? "gateway" : "direct", error: "upstream connectivity failed" }, { status: 502 });
     }
   },
 };
