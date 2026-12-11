@@ -1,6 +1,20 @@
-const endpoint="https://Openapi.5paisa.com/VendorsAPI/Service1.svc/GetAccessToken";
-for(const [name,headers] of [["default",[]],["production",["-H","Accept: application/json"]],["sdk",["-H","Accept: application/json","-A","python-requests/2.32.5"]]] as const){
- const p=Bun.spawn(["curl","--silent","--max-time","20","--output","/dev/null","--write-out","%{http_code}","-H","Content-Type: application/json",...headers,"--data","{}",endpoint],{env:{...process.env,HTTPS_PROXY:"",https_proxy:"",ALL_PROXY:"",all_proxy:""},stdout:"pipe",stderr:"ignore"});
- const status=(await new Response(p.stdout).text()).trim();
- console.log(name+" status="+status+" exit="+await p.exited);
+const base = "https://openapi.5paisa.com/VendorsAPI/Service1.svc";
+
+for (const endpoint of ["GetAccessToken", "TOTPLogin"]) {
+  try {
+    const response = await fetch(base + "/" + endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: "{}",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+    const data: unknown = await response.json().catch(() => null);
+    const jsonObject = typeof data === "object" && data !== null && !Array.isArray(data);
+    console.log(endpoint + " HTTP " + response.status + " JSON object: " + jsonObject);
+    if (!response.ok || !jsonObject) process.exitCode = 1;
+  } catch {
+    console.log(endpoint + " connectivity check failed");
+    process.exitCode = 1;
+  }
 }
