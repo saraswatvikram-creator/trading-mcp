@@ -3,7 +3,7 @@
   "main": "worker.ts",
   "compatibility_date": "2026-06-11",
   "placement": { "hostname": "openapi.5paisa.com" },
-  "vpc_networks": [{ "binding": "EGRESS", "network_id": "cf1:network" }],
+
   "workers_dev": true,
   "preview_urls": false
 }
