@@ -4,7 +4,7 @@ export default {
     if (new URL(request.url).pathname !== "/health") return new Response("Not found",{status:404});
     try {
       const r = await fetch("https://Openapi.5paisa.com/VendorsAPI/Service1.svc/GetAccessToken",{
-        method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:"{}"
+        method:"POST",redirect:"manual",headers:{"Content-Type":"application/json","Accept":"application/json"},body:"{}"
       });
       const type = (r.headers.get("content-type") || "").split(";")[0];
       return Response.json({upstreamStatus:r.status,format:type.includes("json")?"json":type.includes("html")?"html":"other"});
