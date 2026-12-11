@@ -23,5 +23,9 @@ jobs:
         run: npx --yes wrangler@4 deploy --config experiments/fivepaisa-v2/wrangler.jsonc
       - name: Probe isolated Worker
         run: |
-          curl --silent --show-error --fail --retry 3 --max-time 30 https://fivepaisa-v2-diagnostic.saraswat-vikram.workers.dev/health
+          for route in health health/totp; do
+            curl --silent --show-error --fail --max-time 30 \
+              "https://fivepaisa-v2-diagnostic.saraswat-vikram.workers.dev/$route"
+            printf '\n'
+          done
 
