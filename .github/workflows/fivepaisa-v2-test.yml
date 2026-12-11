@@ -1,0 +1,16 @@
+name: FivePaisa V2 isolated tests
+on:
+  push:
+    branches: [fivepaisa-cleanroom]
+    paths:
+      - 'experiments/fivepaisa-v2/**'
+      - '.github/workflows/fivepaisa-v2-test.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun experiments/fivepaisa-v2/exchange.test.ts
