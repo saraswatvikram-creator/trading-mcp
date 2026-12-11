@@ -1,13 +1,15 @@
 // Isolated diagnostic Worker. No production bindings or broker credentials.
 export default {
   async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname !== "/health") {
+    const { pathname } = new URL(request.url);
+    if (pathname !== "/health" && pathname !== "/health/totp") {
       return new Response("Not found", { status: 404 });
     }
 
+    const endpoint = pathname === "/health/totp" ? "TOTPLogin" : "GetAccessToken";
     try {
       const upstream = await fetch(
-        "https://Openapi.5paisa.com/VendorsAPI/Service1.svc/GetAccessToken",
+        "https://Openapi.5paisa.com/VendorsAPI/Service1.svc/" + endpoint,
         {
           method: "POST",
           redirect: "manual",
@@ -24,6 +26,7 @@ export default {
       );
 
       return Response.json({
+        endpoint,
         upstreamStatus: upstream.status,
         format: mediaType.includes("json") ? "json" : isHtml ? "html" : "other",
         cloudflareServer: /cloudflare/i.test(upstream.headers.get("server") ?? ""),
