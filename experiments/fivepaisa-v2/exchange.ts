@@ -10,6 +10,6 @@ export async function exchange(credentials: Credentials, requestToken: string, t
   if (!response.ok) throw new Error("Token exchange HTTP " + response.status);
   let data: any;
   try { data = await response.json(); } catch { throw new Error("Invalid token response format"); }
-  if (data?.body?.Message !== "Success" || typeof data?.body?.AccessToken !== "string" || !data.body.ClientCode) throw new Error("Token exchange rejected");
+  if ((data?.body?.Message ?? data?.head?.StatusDescription) !== "Success" || typeof data?.body?.AccessToken !== "string" || !data.body.ClientCode) throw new Error("Token exchange rejected");
   return {accessToken:data.body.AccessToken as string,clientCode:String(data.body.ClientCode)};
 }
