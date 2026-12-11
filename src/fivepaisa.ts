@@ -1,4 +1,6 @@
 type FivePaisaEnv = {
+  FIVEPAISA_RELAY_URL?: string;
+  FIVEPAISA_RELAY_SECRET?: string;
   FIVEPAISA_API_KEY?: string;
   FIVEPAISA_ENCRYPTION_KEY?: string;
   FIVEPAISA_USER_ID?: string;
@@ -327,7 +329,7 @@ async function exchangeFivePaisaRequestToken(
 }> {
   requireFivePaisaConfig(env);
 
-  const response = await fetch(FIVEPAISA_ACCESS_TOKEN_URL, {
+  const response = await fetchFivePaisa(env, FIVEPAISA_ACCESS_TOKEN_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -418,6 +420,33 @@ async function exchangeFivePaisaRequestToken(
 
 const FIVEPAISA_POSITIONS_PATH = "/V3/NetPositionNetWise";
 
+async function fetchFivePaisa(
+  env: FivePaisaEnv,
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  if (!env.FIVEPAISA_RELAY_URL && !env.FIVEPAISA_RELAY_SECRET) return fetch(url, init);
+  if (!env.FIVEPAISA_RELAY_URL || !env.FIVEPAISA_RELAY_SECRET || env.FIVEPAISA_RELAY_SECRET.length < 32) {
+    throw new Error("5Paisa relay configuration is incomplete.");
+  }
+
+  const relay = new URL(env.FIVEPAISA_RELAY_URL);
+  if (relay.protocol !== "https:" || relay.username || relay.password || relay.search || relay.hash) {
+    throw new Error("5Paisa relay URL must be a plain HTTPS endpoint.");
+  }
+  const prefix = FIVEPAISA_API_BASE + "/";
+  if (!url.startsWith(prefix)) throw new Error("Unsupported 5Paisa relay request.");
+
+  const headers = new Headers(init.headers);
+  const brokerAuthorization = headers.get("Authorization");
+  if (brokerAuthorization?.startsWith("Bearer ")) {
+    headers.set("X-5Paisa-Access-Token", brokerAuthorization.slice(7));
+  }
+  headers.set("Authorization", "Bearer " + env.FIVEPAISA_RELAY_SECRET);
+  headers.set("X-5Paisa-Endpoint", url.slice(prefix.length));
+  return fetch(relay, { ...init, headers, redirect: "error", signal: AbortSignal.timeout(15000) });
+}
+
 async function fivePaisaPost(
   env: FivePaisaEnv,
   endpoint: string,
@@ -430,7 +459,7 @@ async function fivePaisaPost(
     throw new Error("5Paisa session is not connected. Start 5Paisa login first.");
   }
 
-  const response = await fetch(FIVEPAISA_API_BASE + endpoint, {
+  const response = await fetchFivePaisa(env, FIVEPAISA_API_BASE + endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
