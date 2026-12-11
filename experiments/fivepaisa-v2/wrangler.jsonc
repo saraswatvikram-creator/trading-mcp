@@ -1,0 +1,7 @@
+{
+  "name": "fivepaisa-v2-diagnostic",
+  "main": "worker.ts",
+  "compatibility_date": "2026-06-11",
+  "workers_dev": true,
+  "preview_urls": false
+}
