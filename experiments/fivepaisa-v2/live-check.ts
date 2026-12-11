@@ -11,14 +11,41 @@ async function main() {
   const encryptionKey = process.env.FIVEPAISA_ENCRYPTION_KEY;
   const userId = process.env.FIVEPAISA_USER_ID;
   const apiUid = process.env.FIVEPAISA_API_UID;
-  const requestToken = process.env.FIVEPAISA_REQUEST_TOKEN;
-  if (!apiKey || !encryptionKey || !userId || !apiUid || !requestToken) {
-    console.error("Live check requires 5Paisa credentials and a fresh RequestToken in the test runtime.");
+  if (!apiKey || !encryptionKey || !userId || !apiUid) {
+    console.error("Live check requires 5Paisa API credentials in the test runtime.");
     return 1;
   }
 
   const transport: typeof fetch = (input, init) =>
     fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(15000) });
+
+  let requestToken = process.env.FIVEPAISA_REQUEST_TOKEN;
+  if (!requestToken) {
+    const clientCode = process.env.FIVEPAISA_CLIENT_CODE;
+    const pin = process.env.FIVEPAISA_PIN;
+    const totp = process.env.FIVEPAISA_TOTP;
+    if (!clientCode || !pin || !totp || !/^\d{6}$/.test(totp)) {
+      console.error("Provide a fresh RequestToken or the client code, PIN and current six-digit TOTP in the test runtime.");
+      return 1;
+    }
+
+    try {
+      const response = await transport("https://openapi.5paisa.com/VendorsAPI/Service1.svc/TOTPLogin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ head: { Key: apiKey }, body: { Email_ID: clientCode, PIN: pin, TOTP: totp } }),
+      });
+      const { body } = await response.json();
+      if (!response.ok || (body?.Status !== 0 && body?.Status !== "0") ||
+          typeof body?.RequestToken !== "string" || !body.RequestToken) {
+        throw new Error("TOTP request token rejected");
+      }
+      requestToken = body.RequestToken;
+    } catch {
+      console.log("authentication (TOTP request token): FAIL");
+      return 1;
+    }
+  }
 
   let session: Awaited<ReturnType<typeof exchange>>;
   try {
