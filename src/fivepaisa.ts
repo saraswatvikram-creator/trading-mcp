@@ -416,6 +416,8 @@ async function exchangeFivePaisaRequestToken(
   };
 }
 
+const FIVEPAISA_POSITIONS_PATH = "/V3/NetPositionNetWise";
+
 async function fivePaisaPost(
   env: FivePaisaEnv,
   endpoint: string,
@@ -471,6 +473,16 @@ async function fivePaisaPost(
   if (status === 9 || /invalid session|token expired/i.test(String(message ?? ""))) {
     await clearFivePaisaSession(env);
     throw new Error("5Paisa session has expired. Start 5Paisa login again.");
+  }
+
+  const positions = data?.body?.NetPositionDetail;
+  const noPositions =
+    endpoint === FIVEPAISA_POSITIONS_PATH &&
+    (data?.body?.Status === 1 || data?.body?.Status === "1") &&
+    (positions == null || (Array.isArray(positions) && positions.length === 0));
+  if (noPositions) {
+    data.body.NetPositionDetail = [];
+    return data;
   }
 
   // 5Paisa returns status=1 with "No Order found for this Client." when
@@ -781,7 +793,7 @@ export function registerFivePaisaTools(
       const [marginResponse, positionResponse, orderResponse] =
         await Promise.all([
           fivePaisaPost(env, "/V4/Margin", {}),
-          fivePaisaPost(env, "/V2/NetPositionNetWise", {}),
+          fivePaisaPost(env, FIVEPAISA_POSITIONS_PATH, {}),
           fivePaisaPost(env, "/V3/OrderBook", {}),
         ]);
 
@@ -950,7 +962,7 @@ export function registerFivePaisaTools(
 
       const tests: Array<[string, string, Record<string, unknown>]> = [
         ["margin", "/V4/Margin", {}],
-        ["positions", "/V2/NetPositionNetWise", {}],
+        ["positions", FIVEPAISA_POSITIONS_PATH, {}],
         ["orders", "/V3/OrderBook", {}],
         ["trades", "/V1/TradeBook", {}],
       ];
