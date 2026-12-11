@@ -2,11 +2,12 @@
 export default {
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (pathname !== "/health" && pathname !== "/health/totp") {
+    const endpoints = new Map([["/health", "GetAccessToken"], ["/health/totp", "TOTPLogin"], ["/health/margin", "V4/Margin"]]);
+    const endpoint = endpoints.get(pathname);
+    if (!endpoint) {
       return new Response("Not found", { status: 404 });
     }
 
-    const endpoint = pathname === "/health/totp" ? "TOTPLogin" : "GetAccessToken";
     try {
       const upstream = await fetch(
         "https://Openapi.5paisa.com/VendorsAPI/Service1.svc/" + endpoint,
